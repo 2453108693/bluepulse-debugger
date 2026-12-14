@@ -1,0 +1,24 @@
+{
+  "name": "BluePulse 蓝牙调试工作台",
+  "short_name": "BluePulse",
+  "description": "支持 BLE GATT、Web Bluetooth、蓝牙串口 SPP 的桌面与手机端蓝牙调试工具",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0a0f16",
+  "theme_color": "#0a0f16",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

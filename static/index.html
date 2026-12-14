@@ -1,0 +1,541 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0a0f16" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>BluePulse 蓝牙调试工作台 (BLE GATT + Classic SPP)</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/png" href="icon-192.png" />
+  <link rel="apple-touch-icon" href="icon-192.png" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app-shell" class="app-shell" data-mobile-tab="devices">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M7 7l10 10-5 5V2l5 5L7 17" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </div>
+        <div class="brand-text">
+          <span class="brand-title">BluePulse</span>
+          <span class="brand-sub">Windows 蓝牙调试工作台</span>
+        </div>
+      </div>
+
+      <nav class="mode-switch" role="tablist" aria-label="调试模式切换">
+        <button id="tab-ble" class="mode-btn active" data-mode="ble" role="tab" aria-selected="true">
+          <span class="dot dot-ble"></span> BLE 低功耗蓝牙 (GATT)
+        </button>
+        <button id="tab-spp" class="mode-btn" data-mode="spp" role="tab" aria-selected="false">
+          <span class="dot dot-spp"></span> 经典蓝牙 (SPP 串口 / RFCOMM)
+        </button>
+      </nav>
+
+      <div class="topbar-actions">
+        <div id="ws-badge" class="status-pill status-warn" title="与本地蓝牙引擎的连接状态">
+          <span class="pulse-dot"></span>
+          <span id="ws-status-text">连接中...</span>
+        </div>
+        <div id="conn-badge" class="status-pill status-idle">
+          <span id="conn-status-text">未连接设备</span>
+        </div>
+        <button id="btn-mobile-qr" class="btn btn-ghost btn-sm" title="手机端使用与局域网扫码连接">手机版</button>
+        <button id="btn-open-calc" class="btn btn-ghost btn-sm" title="校验和与编解码计算器">校验工具</button>
+        <button id="btn-theme" class="btn btn-ghost btn-sm" title="切换深浅色主题">浅色模式</button>
+        <button id="btn-shutdown" class="btn btn-danger-ghost btn-sm" title="停止本地调试后台服务">关闭服务</button>
+      </div>
+    </header>
+
+    <!-- Main 3-Pane Workspace -->
+    <main class="workspace">
+      <!-- LEFT PANE: Device Discovery / Port List -->
+      <aside class="pane pane-left">
+        <!-- BLE Scanner View -->
+        <section id="left-ble" class="pane-section active">
+          <div class="pane-header">
+            <h2>BLE 扫描发现</h2>
+            <div class="header-actions">
+              <button id="btn-ble-sim" class="btn btn-sim btn-xs" title="连接内置虚拟 ESP32 BLE 设备用于界面演示或联调">模拟 BLE</button>
+              <button id="btn-ble-clear" class="btn btn-ghost btn-xs">清空</button>
+            </div>
+          </div>
+
+          <div id="local-ble-controls">
+            <div class="scan-controls">
+              <button id="btn-ble-scan" class="btn btn-primary flex-1">开始扫描</button>
+              <select id="ble-scan-duration" class="select-input" title="扫描时长">
+                <option value="0">持续扫描</option>
+                <option value="10">10 秒</option>
+                <option value="30">30 秒</option>
+              </select>
+            </div>
+
+            <div class="filter-bar">
+              <input id="ble-filter-text" type="text" class="text-input" placeholder="过滤名称 / MAC / UUID..." />
+              <div class="filter-row">
+                <label class="checkbox-label">
+                  <input id="ble-hide-unnamed" type="checkbox" />
+                  <span>隐藏无名设备</span>
+                </label>
+                <label class="rssi-label">
+                  <span>RSSI ≥ <strong id="ble-rssi-val">-100</strong></span>
+                  <input id="ble-rssi-min" type="range" min="-100" max="-30" value="-100" step="5" />
+                </label>
+              </div>
+            </div>
+
+            <div class="list-meta">
+              <span>发现设备: <strong id="ble-device-count">0</strong></span>
+              <span id="ble-scan-indicator" class="muted">就绪</span>
+            </div>
+
+            <div id="ble-device-list" class="scroll-list"></div>
+
+            <!-- Advertisement Inspector -->
+            <div id="ble-adv-box" class="adv-inspector hidden">
+              <div class="adv-header">
+                <span class="adv-title">广播报文解析</span>
+                <button id="btn-adv-close" class="icon-btn" title="收起">✕</button>
+              </div>
+              <div id="ble-adv-content" class="adv-content"></div>
+            </div>
+
+            <!-- Direct Connect by MAC -->
+            <div class="manual-connect">
+              <input id="ble-manual-mac" type="text" class="text-input mono" placeholder="输入 MAC 地址直连" title="手动输入已知 BLE MAC 地址直接连接 (如 AA:BB:CC:11:22:33)" />
+              <label class="checkbox-label compact" title="Windows 下部分加密特征需要连接时配对">
+                <input id="ble-pair-on-connect" type="checkbox" />
+                <span>配对</span>
+              </label>
+              <button id="btn-ble-manual-connect" class="btn btn-secondary btn-sm">直连</button>
+            </div>
+          </div>
+
+          <!-- Online / Mobile Web Bluetooth Panel -->
+          <div id="webbt-panel" class="webbt-panel hidden">
+            <div id="webbt-compat-hint" class="compat-banner"></div>
+            <button id="btn-webbt-connect" class="btn btn-primary webbt-cta">选择并连接 BLE 设备</button>
+            <div class="webbt-fields">
+              <label class="form-field">
+                <span>按设备名称前缀过滤（可选，留空扫描全部）</span>
+                <input id="webbt-name-prefix" type="text" class="text-input" placeholder="例如 ESP32 或 JDY" />
+              </label>
+              <label class="form-field">
+                <span>自定义 Service UUID（可选，逗号分隔）</span>
+                <input id="webbt-custom-uuids" type="text" class="text-input mono" placeholder="如 0xFFE0, 6e400001-b5a3-f393-e0a9-e50e24dcca9e" />
+              </label>
+            </div>
+            <div class="webbt-tips">
+              <strong>在线网页版 / 手机版说明</strong>
+              <ul>
+                <li>安卓手机 Chrome / Edge 与桌面 Chrome / Edge（HTTPS）可通过 <strong>Web Bluetooth</strong> 直接调用设备蓝牙连接 BLE。</li>
+                <li>点击右上角或上方 <strong>「模拟 BLE」</strong> 可无硬件体验完整 GATT 读写、Notify 订阅与字节解析。</li>
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        <!-- Classic SPP Left View -->
+        <section id="left-spp" class="pane-section">
+          <div class="pane-header">
+            <h2>串口与经典蓝牙</h2>
+            <div class="header-actions">
+              <button id="btn-spp-sim" class="btn btn-sim btn-xs" title="连接虚拟 SPP 串口回环设备">模拟 SPP</button>
+              <button id="btn-spp-refresh" class="btn btn-ghost btn-xs">刷新串口</button>
+            </div>
+          </div>
+
+          <div class="sub-section-title">系统串口 / 蓝牙虚拟串口 (COM)</div>
+          <div id="spp-port-list" class="scroll-list compact-list"></div>
+
+          <div class="pane-header mt-sm">
+            <h2>经典蓝牙设备 (BT Classic)</h2>
+            <div class="header-actions">
+              <button id="btn-classic-paired" class="btn btn-ghost btn-xs">已配对</button>
+              <button id="btn-classic-inquiry" class="btn btn-secondary btn-xs">扫描附近</button>
+            </div>
+          </div>
+          <div id="spp-classic-list" class="scroll-list"></div>
+        </section>
+      </aside>
+
+      <!-- CENTER PANE: GATT Explorer OR SPP Connection Config -->
+      <section class="pane pane-center">
+        <!-- BLE GATT Explorer -->
+        <div id="center-ble" class="pane-section active">
+          <div id="ble-empty-state" class="empty-state">
+            <div class="empty-icon">BLE</div>
+            <h3>尚未连接 BLE 设备</h3>
+            <p>在左侧点击 <strong>「开始扫描」</strong> 查找周围低功耗蓝牙设备，或点击 <strong>「模拟 BLE」</strong> 体验完整的 GATT 读写、订阅与字节解析功能。</p>
+            <div class="tips-grid">
+              <div class="tip-card">
+                <strong>实时广播分析</strong>
+                <span>自动解析厂商 Company ID、Service UUID 与 RSSI 波动历史</span>
+              </div>
+              <div class="tip-card">
+                <strong>全量 GATT 交互</strong>
+                <span>支持多特征同 UUID 按 Handle 精准 Read / Write / Notify / Descriptor 读取</span>
+              </div>
+            </div>
+          </div>
+
+          <div id="ble-connected-view" class="connected-view hidden">
+            <div class="device-banner">
+              <div class="device-banner-info">
+                <div class="device-title-row">
+                  <h2 id="ble-conn-name">Device Name</h2>
+                  <span id="ble-conn-sim-tag" class="badge badge-sim hidden">模拟设备</span>
+                  <span id="ble-conn-mtu" class="badge badge-info">MTU --</span>
+                </div>
+                <div class="device-sub-row mono">
+                  <span id="ble-conn-addr">--:--:--:--:--:--</span>
+                  <span id="ble-conn-service-count" class="muted">0 Services</span>
+                </div>
+              </div>
+              <div class="device-banner-actions">
+                <button id="btn-ble-pair" class="btn btn-ghost btn-sm" title="发起 Windows 系统配对绑定">配对</button>
+                <button id="btn-ble-unpair" class="btn btn-ghost btn-sm" title="取消系统配对">解绑</button>
+                <button id="btn-ble-disconnect" class="btn btn-danger btn-sm">断开连接</button>
+              </div>
+            </div>
+
+            <div class="gatt-toolbar">
+              <input id="gatt-filter" type="text" class="text-input" placeholder="过滤 Service / Characteristic UUID 或标准名称..." />
+              <button id="btn-gatt-expand-all" class="btn btn-ghost btn-xs">全部展开</button>
+              <button id="btn-gatt-collapse-all" class="btn btn-ghost btn-xs">全部折叠</button>
+            </div>
+
+            <div id="gatt-tree" class="scroll-list gatt-tree"></div>
+          </div>
+        </div>
+
+        <!-- Classic SPP Config & Status -->
+        <div id="center-spp" class="pane-section">
+          <div class="pane-header">
+            <h2>SPP 连接配置</h2>
+            <div class="subtab-group">
+              <button id="spp-mode-serial" class="subtab-btn active">蓝牙串口 (COM)</button>
+              <button id="spp-mode-rfcomm" class="subtab-btn">RFCOMM 直连</button>
+            </div>
+          </div>
+
+          <div class="spp-panel-body">
+            <!-- Serial COM Config -->
+            <div id="spp-serial-form" class="config-card">
+              <div class="form-grid">
+                <label class="form-field">
+                  <span>串口号 (Port)</span>
+                  <select id="spp-port-select" class="select-input"></select>
+                </label>
+                <label class="form-field">
+                  <span>波特率 (Baudrate)</span>
+                  <select id="spp-baudrate" class="select-input">
+                    <option value="9600">9600</option>
+                    <option value="19200">19200</option>
+                    <option value="38400">38400</option>
+                    <option value="57600">57600</option>
+                    <option value="115200" selected>115200</option>
+                    <option value="230400">230400</option>
+                    <option value="460800">460800</option>
+                    <option value="921600">921600</option>
+                  </select>
+                </label>
+                <label class="form-field">
+                  <span>数据位</span>
+                  <select id="spp-bytesize" class="select-input">
+                    <option value="8" selected>8</option>
+                    <option value="7">7</option>
+                    <option value="6">6</option>
+                    <option value="5">5</option>
+                  </select>
+                </label>
+                <label class="form-field">
+                  <span>校验位</span>
+                  <select id="spp-parity" class="select-input">
+                    <option value="N" selected>None (无)</option>
+                    <option value="E">Even (偶)</option>
+                    <option value="O">Odd (奇)</option>
+                  </select>
+                </label>
+                <label class="form-field">
+                  <span>停止位</span>
+                  <select id="spp-stopbits" class="select-input">
+                    <option value="1" selected>1</option>
+                    <option value="1.5">1.5</option>
+                    <option value="2">2</option>
+                  </select>
+                </label>
+                <div class="form-field">
+                  <span>流控信号</span>
+                  <div class="line-toggles">
+                    <label class="checkbox-label"><input id="spp-dtr" type="checkbox" checked /><span>DTR</span></label>
+                    <label class="checkbox-label"><input id="spp-rts" type="checkbox" checked /><span>RTS</span></label>
+                  </div>
+                </div>
+              </div>
+              <div class="form-actions">
+                <button id="btn-spp-serial-connect" class="btn btn-primary">打开串口</button>
+                <button id="btn-web-serial-pick" class="btn btn-primary hidden">选择串口 (Web Serial)</button>
+                <button id="btn-spp-sim-inline" class="btn btn-sim hidden">连接虚拟 SPP</button>
+                <button id="btn-spp-disconnect" class="btn btn-danger hidden">关闭连接</button>
+              </div>
+            </div>
+
+            <!-- Direct RFCOMM Config -->
+            <div id="spp-rfcomm-form" class="config-card hidden">
+              <div class="form-grid">
+                <label class="form-field span-2">
+                  <span>经典蓝牙 MAC 地址</span>
+                  <input id="spp-rfcomm-mac" type="text" class="text-input mono" placeholder="从左侧经典蓝牙列表点击填入，或输入 XX:XX:XX:XX:XX:XX" />
+                </label>
+                <label class="form-field">
+                  <span>RFCOMM 通道 (Channel)</span>
+                  <input id="spp-rfcomm-ch" type="number" min="1" max="30" value="1" class="text-input mono" />
+                </label>
+              </div>
+              <p class="hint-text">直连 Windows RFCOMM Socket（无需在系统里手动映射虚拟 COM 口，常用 SPP 通道为 1）。</p>
+              <div class="form-actions">
+                <button id="btn-spp-rfcomm-connect" class="btn btn-primary">建立 RFCOMM 连接</button>
+                <button id="btn-spp-rfcomm-disconnect" class="btn btn-danger hidden">断开 RFCOMM</button>
+              </div>
+            </div>
+
+            <!-- SPP Session Metrics -->
+            <div class="config-card">
+              <div class="card-title">当前会话状态</div>
+              <div class="metrics-grid">
+                <div class="metric-item">
+                  <span class="metric-label">状态</span>
+                  <strong id="spp-state-label" class="metric-val">未连接</strong>
+                </div>
+                <div class="metric-item">
+                  <span class="metric-label">目标端口 / 通道</span>
+                  <strong id="spp-target-label" class="metric-val mono">--</strong>
+                </div>
+                <div class="metric-item">
+                  <span class="metric-label">累计接收 (RX)</span>
+                  <strong id="spp-rx-bytes" class="metric-val mono">0 B</strong>
+                </div>
+                <div class="metric-item">
+                  <span class="metric-label">累计发送 (TX)</span>
+                  <strong id="spp-tx-bytes" class="metric-val mono">0 B</strong>
+                </div>
+              </div>
+            </div>
+
+            <div class="config-card">
+              <div class="card-title">嵌入式蓝牙调试贴士</div>
+              <ul class="tips-list">
+                <li><strong>HC-05 / HC-06 / ESP32 SPP</strong>：在 Windows 蓝牙设置配对后，会自动生成「蓝牙链接上的标准串行 (COMx)」，可直接在左侧列表选中打开。</li>
+                <li><strong>出站 vs 入站串口</strong>：Windows 常同时生成两个 COM 口，其中带有目标设备 MAC 的通常为<strong>出站端口</strong>（主动发起连接用）。</li>
+                <li><strong>快捷指令</strong>：右侧发送区内置 <code>AT</code>、<code>AT+VER?</code>、Modbus RTU 等模板，支持 <code>\r\n</code> 自动追加与定时轮询。</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- RIGHT PANE: Live Packet Stream + Frame Inspector + TX Composer -->
+      <section class="pane pane-right">
+        <!-- Stream Header -->
+        <div class="stream-toolbar">
+          <div class="stream-filters">
+            <button class="chip active" data-dir="ALL">全部</button>
+            <button class="chip" data-dir="IN">RX / Notify</button>
+            <button class="chip" data-dir="TX">TX</button>
+            <button class="chip" data-dir="SYS">系统</button>
+          </div>
+          <div class="stream-controls">
+            <select id="log-view-mode" class="select-input select-xs" title="数据显示格式">
+              <option value="both">HEX + ASCII</option>
+              <option value="hex">纯 HEX</option>
+              <option value="utf8">纯 UTF-8</option>
+            </select>
+            <button id="btn-log-pause" class="btn btn-ghost btn-xs">暂停滚动</button>
+            <button id="btn-log-clear" class="btn btn-ghost btn-xs">清空</button>
+            <div class="export-dropdown">
+              <button id="btn-log-export" class="btn btn-ghost btn-xs">导出 ▾</button>
+              <div id="export-menu" class="dropdown-menu hidden">
+                <button data-export="txt">导出 TXT 日志</button>
+                <button data-export="csv">导出 CSV 表格</button>
+                <button data-export="json">导出 JSON 数据</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="stream-stats">
+          <span>RX: <strong id="stat-rx-bytes">0 B</strong></span>
+          <span>TX: <strong id="stat-tx-bytes">0 B</strong></span>
+          <span>帧数: <strong id="stat-frame-count">0</strong></span>
+          <input id="log-search" type="text" class="text-input input-xs" placeholder="搜索报文 HEX / 文本..." />
+        </div>
+
+        <!-- Packet Stream -->
+        <div id="packet-log" class="packet-log mono"></div>
+
+        <!-- Frame Byte Inspector (Drawer inside right pane) -->
+        <div id="frame-inspector" class="frame-inspector hidden">
+          <div class="inspector-header">
+            <div class="inspector-title">
+              <span>帧字节解析器</span>
+              <span id="inspector-meta" class="muted mono"></span>
+            </div>
+            <div class="inspector-actions">
+              <label class="offset-label">偏移 Offset:
+                <input id="inspector-offset" type="number" min="0" value="0" class="text-input input-xs mono" style="width:58px" />
+              </label>
+              <button id="btn-copy-hex" class="btn btn-ghost btn-xs">复制 HEX</button>
+              <button id="btn-copy-c" class="btn btn-ghost btn-xs">复制 C 数组</button>
+              <button id="btn-inspector-close" class="icon-btn" title="关闭解析器">✕</button>
+            </div>
+          </div>
+          <div id="inspector-grid" class="inspector-grid mono"></div>
+        </div>
+
+        <!-- TX Composer -->
+        <div class="composer">
+          <div class="composer-target">
+            <span id="tx-target-badge" class="target-pill">发送目标: 未选择</span>
+            <span id="tx-validation" class="validation-msg">就绪</span>
+          </div>
+
+          <div class="composer-options">
+            <div class="seg-group" role="group" aria-label="发送格式">
+              <button id="fmt-hex" class="seg-btn active" data-fmt="hex">HEX</button>
+              <button id="fmt-utf8" class="seg-btn" data-fmt="utf8">UTF-8</button>
+            </div>
+
+            <select id="ble-write-mode" class="select-input select-xs" title="BLE 写入模式">
+              <option value="auto">Write: 自动</option>
+              <option value="with">Write With Response</option>
+              <option value="without">Write Without Response</option>
+            </select>
+
+            <select id="utf8-line-ending" class="select-input select-xs hidden" title="换行符追加">
+              <option value="none">换行: 无</option>
+              <option value="crlf" selected>追加 \r\n</option>
+              <option value="lf">追加 \n</option>
+              <option value="cr">追加 \r</option>
+            </select>
+
+            <label id="utf8-escape-wrap" class="checkbox-label compact hidden">
+              <input id="utf8-escape" type="checkbox" checked />
+              <span>解析转义 (\xHH)</span>
+            </label>
+
+            <button id="btn-append-crc16" class="btn btn-ghost btn-xs" title="按 Modbus CRC-16 (低字节在前) 追加 2 字节校验">+ CRC16</button>
+          </div>
+
+          <div class="composer-input-row">
+            <textarea id="tx-input" class="tx-textarea mono" rows="3" placeholder="输入 HEX (如 AA 55 01 02 或 01 03 00 00 00 02 C4 0B)，按 Ctrl+Enter 发送"></textarea>
+            <button id="btn-send" class="btn btn-send">发送</button>
+          </div>
+
+          <!-- Auto Send + Presets -->
+          <div class="composer-footer">
+            <div class="autosend-bar">
+              <label class="checkbox-label compact">
+                <input id="autosend-toggle" type="checkbox" />
+                <span>定时发送</span>
+              </label>
+              <input id="autosend-interval" type="number" min="50" max="60000" value="1000" class="text-input input-xs mono" style="width:74px" />
+              <span class="muted">ms</span>
+              <span id="autosend-count" class="muted mono"></span>
+            </div>
+            <button id="btn-save-preset" class="btn btn-ghost btn-xs">+ 保存为快捷指令</button>
+          </div>
+
+          <div id="preset-bar" class="preset-bar"></div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Mobile Bottom Tab Bar (visible <= 768px) -->
+    <nav id="mobile-nav" class="mobile-nav" aria-label="移动端视图切换">
+      <button class="mobile-nav-btn active" data-mtab="devices">设备</button>
+      <button class="mobile-nav-btn" data-mtab="gatt">GATT/配置</button>
+      <button class="mobile-nav-btn" data-mtab="console">控制台</button>
+      <button id="btn-mobile-tools" class="mobile-nav-btn" data-mtab="tools">工具</button>
+    </nav>
+  </div>
+
+  <!-- Mobile / QR Code & Online Guide Modal -->
+  <div id="mobile-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="mobile-modal-title">
+    <div class="modal" style="width:min(620px,94vw)">
+      <div class="modal-header">
+        <h3 id="mobile-modal-title">手机版 / 局域网扫码与在线使用说明</h3>
+        <button id="btn-close-mobile-modal" class="icon-btn">✕</button>
+      </div>
+      <div id="mobile-modal-body" class="modal-body">
+        <div class="muted">正在准备局域网手机访问二维码...</div>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-mobile-modal-done" class="btn btn-primary btn-sm">完成</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Checksum & Codec Calculator Modal -->
+  <div id="calc-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="calc-modal-title">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 id="calc-modal-title">校验和与编解码计算器</h3>
+        <button id="btn-close-calc" class="icon-btn">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="calc-row">
+          <label class="form-field flex-1">
+            <span>输入数据（支持 HEX 或 UTF-8 切换）</span>
+            <div class="calc-input-head">
+              <select id="calc-fmt" class="select-input select-xs">
+                <option value="hex">HEX 十六进制</option>
+                <option value="utf8">UTF-8 文本</option>
+              </select>
+            </div>
+            <textarea id="calc-input" class="text-input mono" rows="3" placeholder="例如: 01 03 00 00 00 02">01 03 00 00 00 02</textarea>
+          </label>
+        </div>
+        <div id="calc-results" class="calc-results mono"></div>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-calc-to-tx" class="btn btn-primary btn-sm">带 CRC16 填入发送框</button>
+        <button id="btn-calc-done" class="btn btn-ghost btn-sm">关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Reusable Input Modal (for Preset Name & Descriptor HEX Write) -->
+  <div id="prompt-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="prompt-modal-title">
+    <div class="modal" style="width:min(420px,92vw)">
+      <div class="modal-header">
+        <h3 id="prompt-modal-title">输入</h3>
+        <button id="btn-prompt-close" class="icon-btn">✕</button>
+      </div>
+      <div class="modal-body">
+        <label class="form-field">
+          <span id="prompt-modal-label">内容</span>
+          <input id="prompt-modal-input" type="text" class="text-input mono" />
+        </label>
+        <div id="prompt-quick-row" class="hidden" style="display:flex;gap:6px;flex-wrap:wrap;"></div>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-prompt-cancel" class="btn btn-ghost btn-sm">取消</button>
+        <button id="btn-prompt-ok" class="btn btn-primary btn-sm">确定</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="toast-container"></div>
+
+  <script src="web_bt.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
